@@ -1,0 +1,30 @@
+## HW IV: Diferencinė genų raiška ir funkcinė analizė
+
+Žmogaus kvėpavimo takų lygiųjų raumenų (airway smooth muscle) ląstelių RNA-seq 
+duomenys, GEO GSE52778 (Himes et al., 2014, PLoS ONE). Keturi donorai, 
+kiekvienas keturiomis sąlygomis: Control, Dexamethasone (Dex), Albuterol (Alb), 
+Alb+Dex. Analizė atlikta R Markdown faile HW_analysis.Rmd, rezultatai pateikti 
+HW_analysis.html.
+
+
+## 
+1. Integravimas: 16 pateiktų + 8 HW III profiliai (featureCounts, 
+Kallisto/tximport) -> 28047 bendri genai.
+2. QC: bibliotekos dydis, išreikšti genai, top 100 sutapimas, vst koreliacijos, 
+PCA.
+3. DESeq2: Dex vs Control (~ Treatment, be donoro), tik pateikta matrica.
+4. Funkcinė analizė: GO BP ORA, MSigDB Hallmark GSEA, palyginimas.
+
+
+## Struktūra:
+
+Hw_analysis.Rmd         visa analizė, grafikai ir interpretacijos
+
+Hw_analysis.html        knit ataskaita
+
+metadata/sampleinfo.tsv mėginių metadata
+
+data/                   pateikta matrica DEG_data_lung_V3.tsv
+
+output/                 DEG_Dex_vs_Control.tsv, ORA_GO_BP.tsv, ORA_Hallmark.tsv,
+                        GSEA_Hallmark.tsv, counts_all_24_profiles.tsv

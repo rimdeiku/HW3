@@ -28,3 +28,7 @@ data/                   pateikta matrica DEG_data_lung_V3.tsv
 
 output/                 DEG_Dex_vs_Control.tsv, ORA_GO_BP.tsv, ORA_Hallmark.tsv,
                         GSEA_Hallmark.tsv, counts_all_24_profiles.tsv
+                        
+
+## Repozitorija
+https://github.com/rimdeiku/HW3

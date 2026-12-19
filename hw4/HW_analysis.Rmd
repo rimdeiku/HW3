@@ -259,7 +259,6 @@ ggplot(mean_cor, aes(reorder(sample, mean_cor), mean_cor, fill = Method)) +
 ```
 
 ## Interpretacija
-
 Koreliacijos šilumos žemėlapyje ir PCA grafikuose mėginiai grupuojasi pagal metodą:: 16 mėginių sudaro vieną klasterį, featureCounts profiliai antrą, Kallisto - trečią. Tas pats biologinis mėginys skirtingais metodais į vieną klasterį nepatenka.Visų mėginių
 koreliacija vis tiek aukšta (> 0,91).
 
@@ -272,3 +271,163 @@ Atskirų išskirčių nėra. Vidutinės koreliacijos grafike visi mėginiai turi
 Metodas sistemingai keičia bibliotekos dydį, aptiktų genų skaičių ir mėginių padėtį PCA (apie 78 % dispersijos), nors top genai iš esmės sutampa, o gydymo signalas (PC3) išlieka visais trimis metodais.
 
 Duomenys nuoseklūs: koreliacija aukšta, išskirčių nėra, top genai sutampa, gydymo signalas išlieka. Metodo efektas daug didesnis už gydymo, todėl skirtingų metodų skaičių negalima maišyti vienoje analizėje, o diferencinė raiška atliekama tik su pateikta matrica.
+
+
+
+
+# 2. Diferencinė genų raiška (deksametazonas prieš kontrolę)
+
+**Biologinis klausimas:** kurių genų raiška žmogaus kvėpavimo takų lygiųjų raumenų ląstelėse pasikeičia po gydymo deksametazonu, palyginti su neapdorotomis ląstelėmis? Modelis `~ Treatment` (pagal užduotį donoro neįtraukiame), atskaitos lygis `Control`. Koeficientas `Treatment_Dex_vs_Control`: teigiamas log2FC reiškia didesnę raišką Dex mėginiuose.
+
+## 2.1 DESeq2 modelis
+```{r}
+sampleinfo_dex <- sampleinfo[Method == "Provided" & Treatment %in% c("Control", "Dex")]
+coldata_dex <- as.data.frame(sampleinfo_dex)
+rownames(coldata_dex) <- coldata_dex$SampleName
+coldata_dex$Treatment <- droplevels(coldata_dex$Treatment)
+counts_dex <- counts_prov[, rownames(coldata_dex)]
+all(colnames(counts_dex) == rownames(coldata_dex))
+
+dds <- DESeqDataSetFromMatrix(countData = counts_dex,
+                              colData = coldata_dex,
+                              design = ~ Treatment)
+dds$Treatment <- relevel(dds$Treatment, ref = "Control")
+table(dds$Treatment)
+
+nrow(dds)
+dds <- dds[rowSums(counts(dds) >= min_count) >= min_samples, ]
+nrow(dds)
+
+dds <- DESeq(dds)
+resultsNames(dds)
+
+res <- results(dds, name = "Treatment_Dex_vs_Control", alpha = padj_cut)
+summary(res)
+
+res_shr <- lfcShrink(dds, coef = "Treatment_Dex_vs_Control", res = res, type = "apeglm")
+```
+
+Naudojamas `lfcShrink` (apeglm), kad mažai skaitymų turinčių genų log2FC nebūtų pervertintas. `padj` imamas iš `results()` (BH korekcija), o log2FC iš sutraukto įverčio. Reitingavimui GSEA vėliau naudojamas nesutrauktas Wald `stat`.
+
+```{r}
+res_dt <- as.data.table(as.data.frame(res_shr), keep.rownames = "ENTREZID")
+res_dt$stat <- res$stat[match(res_dt$ENTREZID, rownames(res))]
+res_dt$SYMBOL <- mapIds(org.Hs.eg.db, keys = res_dt$ENTREZID, column = "SYMBOL",
+                        keytype = "ENTREZID", multiVals = "first")
+res_dt$label <- ifelse(is.na(res_dt$SYMBOL), res_dt$ENTREZID, res_dt$SYMBOL)
+setorder(res_dt, padj)
+head(res_dt, 10)
+```
+
+## 2.2 DEG kriterijai ir skaičius
+Kriterijai: `padj < 0.05` (BH korekcija kontroliuoja klaidingai teigiamų dalį, nes testuojama dešimtys tūkstančių genų) ir `|log2FC| > 1` (bent dvigubas pokytis, kad atmestume statistiškai reikšmingus, bet biologiškai mažus pokyčius). Slenkstis pritaikytas sutrauktam log2FC. Genai, kuriems DESeq2 `padj` yra `NA` (labai maža raiška arba išskirtys), į DEG neįtraukti.
+```{r}
+res_dt$DEG <- "NS"
+res_dt[padj < padj_cut & log2FoldChange >  lfc_cut, DEG := "Up"]
+res_dt[padj < padj_cut & log2FoldChange < -lfc_cut, DEG := "Down"]
+table(res_dt$DEG)
+
+n_up   <- sum(res_dt$DEG == "Up")
+n_down <- sum(res_dt$DEG == "Down")
+
+fwrite(res_dt, "output/DEG_Dex_vs_Control.tsv", sep = "\t")
+saveRDS(res_shr, "output/Dex_vs_Control_dds_results.RDS")
+```
+
+```{r}
+ggplot(res_dt[!is.na(padj)], aes(log2FoldChange, fill = DEG)) +
+  geom_histogram(bins = 100) +
+  scale_fill_manual(values = c(Down = "blue", NS = "grey70", Up = "red")) +
+  geom_vline(xintercept = c(-lfc_cut, lfc_cut), linetype = "dashed") +
+  theme_bw() +
+  ggtitle("Sutrauktų log2FC pasiskirstymas (Dex vs Control)") +
+  xlab("log2 fold change (apeglm)") + ylab("Genų skaičius")
+
+summary(res_dt[DEG != "NS", log2FoldChange])
+```
+Po filtravimo testuota `r nrow(dds)` genų (iš 39376). Vien pagal `padj < 0.05` DESeq2 randa 3220 reikšmingų genų (1821 padidėjusios ir 1399 sumažėjusios raiškos), bet pritaikius dar ir `|log2FC| > 1` slenkstį lieka `r n_up + n_down` DEG: `r n_up` padidėjusios ir `r n_down` sumažėjusios raiškos. Taigi apie 79 % statistiškai reikšmingų genų keičiasi mažiau nei dvigubai, o slenkstis palieka tik stipriausius pokyčius. 31 geną DESeq2 pažymėjo kaip išskirtį (Cook's atstumas), jie turi `padj = NA` ir į DEG neįtraukti.
+
+**Interpretacija.** Histograma rodo, kad dauguma genų turi log2FC arti 0, t. y. deksametazonas
+daugumos genų raiškos nekeičia, o DEG sudaro tik uodegas. Pasiskirstymas apie 0 sucentruotas. Tarp DEG log2FC svyruoja nuo `r round(min(res_dt[DEG != "NS", log2FoldChange]), 1)` iki
+`r round(max(res_dt[DEG != "NS", log2FoldChange]), 1)`, aktyvuojamų genų (`r n_up`) yra
+`r ifelse(n_up > n_down, "daugiau", "mažiau")` nei slopinamų (`r n_down`).Didžiausią log2FC (11,3) turi *ALOX15B* (`baseMean` ≈ 87, `padj` ≈ 5e-17), todėl tai ne mažų skaičių artefaktas, o tikras stiprus aktyvavimas. Toliau seka *ZBTB16* (7,1).
+
+## 2.3 Volcano grafikas
+Rodo kiekvieną geną: x ašis yra efekto dydis (log2FC), y ašis yra statistinis reikšmingumas (-log10 padj). Spalvotos viršutinės kairės ir dešinės dalys yra DEG.
+```{r}
+genes_interest <- c("FKBP5", "CRISPLD2", "PER1")
+
+volc_df <- as.data.frame(res_dt[!is.na(padj)])
+rownames(volc_df) <- volc_df$ENTREZID
+
+EnhancedVolcano(volc_df,
+                lab = volc_df$label,
+                x = "log2FoldChange",
+                y = "padj",
+                selectLab = genes_interest,
+                pCutoff = padj_cut,
+                FCcutoff = lfc_cut,
+                drawConnectors = TRUE,
+                title = "Dexamethasone vs Control",
+                subtitle = "padj < 0.05, |log2FC| > 1")
+```
+**Interpretacija.** Volcano grafikas vienu metu rodo efekto dydį ir patikimumą: genai dešinėje ir viršuje yra stipriai ir patikimai aktyvuoti, kairėje ir viršuje slopinami, apačioje centre nepakitę. Raudoni taškai viršija abu slenksčius (`padj < 0.05` ir `|log2FC| > 1`), mėlyni tik `padj` slenkstį. Grafike rodoma 16771 genų, nes 31 išskirtis neturi `padj`. Visi trys pasirinkti genai (*FKBP5*, *CRISPLD2*, *PER1*) yra dešinėje pusėje virš abiejų slenksčių, t. y. stipriai aktyvuoti ir statistiškai patikimi.
+
+## 2.4 Šilumos žemėlapis
+Rodo 40 DEG su mažiausia `padj`. Reikšmės yra vst, normalizuotos pagal eilutę (z-score), todėl matome santykinę raišką, o ne absoliučią.
+```{r}
+vsd_dex <- vst(dds, blind = FALSE)
+vsd_dex_df <- as.data.frame(assay(vsd_dex))
+
+top_deg <- head(res_dt[DEG != "NS"][order(padj)]$ENTREZID, 40)
+heat_mat <- vsd_dex_df[top_deg, ]
+rownames(heat_mat) <- res_dt$label[match(top_deg, res_dt$ENTREZID)]
+
+annot_dex <- coldata_dex[, c("Treatment", "Donor")]
+pheatmap(heat_mat, scale = "row", annotation_col = annot_dex, fontsize_row = 7,
+         main = "40 DEG su mažiausia padj (Dex vs Control)")
+```
+**Interpretacija.** Mėginiai suskirstyti į dvi grupes tik pagal gydymą: keturi Control
+mėginiai kairėje, keturi Dex dešinėje, o donoras į grupes neskirsto. Genai sudaro du blokus: viename raiška didesnė Dex mėginiuose (tarp jų ir 2.5 skyriuje aptarti *FKBP5* ir *PER1*), kitame didesnė Control mėginiuose, t. y. slopinama Dex. Tai rodo, kad deksametazono poveikis yra nuoseklus visiems keturiems donorams.
+
+## 2.5 Atskirų genų raiška
+Pasirinkti genai (pagal Himes et al. 2014 straipsnį ir žinomą gliukokortikoidų biologiją):
+
+- *FKBP5*: klasikinis gliukokortikoidų receptoriaus taikinys, patikimas gydymo veikimo žymuo.
+- *CRISPLD2*: straipsnio pagrindinis genas, moduliuoja citokinų atsaką ir yra susijęs su astma.
+- *PER1*: gliukokortikoidų indukuojamas cirkadinio ritmo genas.
+
+Palyginimui lentelėje pateikti ir kiti žinomi gliukokortikoidų atsako genai.
+```{r}
+res_dt[label %in% c("FKBP5", "CRISPLD2", "PER1", "DUSP1", "TSC22D3", "ZBTB16", "KLF15"),
+       .(label, baseMean, log2FoldChange, padj, DEG)]
+
+plot_gene <- function(symbol) {
+  id <- res_dt[label == symbol, ENTREZID]
+  d <- plotCounts(dds, gene = id, intgroup = c("Treatment", "Donor"), returnData = TRUE)
+  d$gene <- symbol
+  d
+}
+gene_df <- rbindlist(lapply(genes_interest, plot_gene))
+
+ggplot(gene_df, aes(Treatment, count)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_line(aes(group = Donor, colour = Donor), alpha = 0.6) +
+  geom_point(aes(colour = Donor), size = 3) +
+  scale_y_log10() +
+  facet_wrap(~gene, scales = "free_y") +
+  theme_bw() +
+  labs(title = "Pasirinktų genų raiška",
+       subtitle = "Linijos jungia to paties donoro mėginius",
+       y = "Normalizuoti skaičiai (log10)")
+```
+**Interpretacija.** Boxplot grafikai rodo kiekvieno geno normalizuotus skaičius abiejose sąlygose, o linijos jungia to paties donoro mėginius. Visuose trijuose genuose Dex mėginių raiška yra aukščiau už Control, ir kryptis ta pati visiems keturiems donorams. Pagal lentelę log2FC yra: *FKBP5* `r round(res_dt[label == "FKBP5", log2FoldChange], 1)` (apie 15 kartų), *PER1* `r round(res_dt[label == "PER1", log2FoldChange], 1)` (apie 9 kartus), *CRISPLD2* `r round(res_dt[label == "CRISPLD2", log2FoldChange], 1)` (apie 6 kartus), visi su `padj` < 1e-20. Poveikio dydis tarp donorų šiek tiek skiriasi: *CRISPLD2* donoro N080611 Dex mėginyje raiška padidėja mažiau nei kitų donorų. Visi papildomi kontroliniai genai lentelėje (*DUSP1*, *TSC22D3*, *ZBTB16*, *KLF15*) taip pat yra stipriai aktyvuoti DEG, kas patvirtina, kad mėginiai teisingai suskirstyti į Control ir Dex.
+
+## 2.6 Analizės apribojimai
+- **Mažas mėginių skaičius:** tik 4 donorai (4 vs 4 mėginiai), todėl mažesnė statistinė galia, o dispersijos įverčiai nestabilūs.
+- **Donoras neįtrauktas į modelį:** tarpdonorinė variacija patenka į dispersiją ir mažina jautrumą. Poruotas dizainas (`~ Donor + Treatment`) tikėtinai rastų daugiau DEG, nes kontrolė ir gydymas gautos iš tų pačių donorų.
+- **Viena sąlyga:** viena doza ir viena trukmė (1 µM, 18 val.), vienas ląstelių tipas; rezultatai gali netikti kitoms sąlygoms ar in vivo.
+- **Slenksčių pasirinkimas sąlyginis:** `padj < 0.05` ir `|log2FC| > 1` pakeitus keistųsi DEG skaičius, o `|log2FC| > 1` gali atmesti biologiškai reikšmingus, bet mažesnius pokyčius.
+- **Tik genų lygis:** neatsižvelgiama į izoformas ir alternatyvų splaisingą.
+- **Nėra eksperimentinio patvirtinimo** (pvz. qPCR), o skaičiai gauti nežinomu apdorojimu (pateikta matrica).
+- **Dalis genų atmesta:** iš 39376 genų testuota 16802 (po filtravimo), o 31 genas pažymėtas kaip išskirtis ir neturi `padj`, todėl jų poveikis nevertinamas.

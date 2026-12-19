@@ -35,3 +35,20 @@ envs_dir/
 .DS_Store
 *~
 *.tmp
+.Rproj.user
+
+
+
+# hw4
+results/
+reference/
+logs/
+log.txt
+*.tar.gz
+.Rproj.user/
+.Rhistory
+.RData
+hw4/data/
+hw4/*_cache/
+hw4/*_files/
+*.Rproj

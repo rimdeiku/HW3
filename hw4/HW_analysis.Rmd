@@ -2,18 +2,19 @@
 title: "HW4"
 author: "Saulė Rimdeikaitė"
 date: "2026-12-19"
-output: html_document:
-  toc: true
-  toc_float: true
-  code_folding: show
-  df_print: paged
+output: 
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: show
+    df_print: paged
 ---
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.width = 8, fig.height = 6)
 ```
 
-<!-- # 0. Paketai ir parametrai -->
+# 0. Paketai ir parametrai
 ```{r}
 if (!require("BiocManager", quietly = TRUE)) install.packages("BiocManager")
 if (!require("pacman", quietly = TRUE)) install.packages("pacman")
@@ -24,7 +25,7 @@ bioc_pkgs <- c("DESeq2", "tximport", "apeglm", "EnhancedVolcano",
 need <- bioc_pkgs[!bioc_pkgs %in% rownames(installed.packages())]
 if (length(need) > 0) BiocManager::install(need)
 
-p_load(data.table, dplyr, ggplot2, pheatmap, msigdbr, ggridges, ggupset)
+p_load(data.table, dplyr, ggplot2, pheatmap, msigdbr, ggridges)
 p_load(DESeq2, tximport, apeglm, EnhancedVolcano, org.Hs.eg.db, AnnotationDbi,
        clusterProfiler, enrichplot)
 
@@ -150,7 +151,6 @@ ggplot(LibrarySize, aes(samples, librarySize, fill = Method)) +
 smallest_ID <- LibrarySize[which.min(librarySize), samples]
 biggest_ID  <- LibrarySize[which.max(librarySize), samples]
 ```
-Didžiausias mėginys buvo `r biggest_ID`, o mažiausias `r smallest_ID`.
 
 ### b) Išreikštų genų skaičius
 ```{r}
@@ -174,7 +174,7 @@ ggplot(Expressed_long, aes(samples, genes, fill = Method)) +
 ```
 
 ### c) Labiausiai išreikšti genai ir tarpmetodinė koreliacija
-Kiekvienam iš 4 bendrų mėginių lyginu 100 labiausiai išreikštų genų trimis metodais.
+Kiekvienam iš 4 bendrų mėginių lyginami 100 labiausiai išreikštų genų trimis metodais.
 
 ```{r}
 shared <- unique(sampleinfo[Method == "featureCounts", GSM])
@@ -259,8 +259,7 @@ ggplot(mean_cor, aes(reorder(sample, mean_cor), mean_cor, fill = Method)) +
 ```
 
 ## Interpretacija
-Koreliacijos šilumos žemėlapyje ir PCA grafikuose mėginiai grupuojasi pagal metodą:: 16 mėginių sudaro vieną klasterį, featureCounts profiliai antrą, Kallisto - trečią. Tas pats biologinis mėginys skirtingais metodais į vieną klasterį nepatenka.Visų mėginių
-koreliacija vis tiek aukšta (> 0,91).
+Koreliacijos šilumos žemėlapyje ir PCA grafikuose mėginiai grupuojasi pagal metodą: 16 mėginių sudaro vieną klasterį, featureCounts profiliai antrą, Kallisto - trečią. Tas pats biologinis mėginys skirtingais metodais į vieną klasterį nepatenka. Visų mėginių koreliacija vis tiek aukšta (> 0,91).
 
 Didžiausius skirtumus paaiškina kiekybinio įvertinimo metodas. PC1 atskiria pateiktus mėginius nuo profilių, PC2 atskiria featureCounts nuo Kallisto. Gydymas atsiranda tik PC3 ir PC4 grafike: Control daugiausia kairėje, Dex dešinėje, o Alb ir Alb_Dex išsibarstę. 
 
@@ -277,7 +276,7 @@ Duomenys nuoseklūs: koreliacija aukšta, išskirčių nėra, top genai sutampa,
 
 # 2. Diferencinė genų raiška (deksametazonas prieš kontrolę)
 
-**Biologinis klausimas:** kurių genų raiška žmogaus kvėpavimo takų lygiųjų raumenų ląstelėse pasikeičia po gydymo deksametazonu, palyginti su neapdorotomis ląstelėmis? Modelis `~ Treatment` (pagal užduotį donoro neįtraukiame), atskaitos lygis `Control`. Koeficientas `Treatment_Dex_vs_Control`: teigiamas log2FC reiškia didesnę raišką Dex mėginiuose.
+**Biologinis klausimas:** kurių genų raiška žmogaus kvėpavimo takų lygiųjų raumenų ląstelėse pasikeičia po gydymo deksametazonu, palyginti su neapdorotomis ląstelėmis? Modelis `~ Treatment` (pagal užduotį donoras neįtraukiamas), atskaitos lygis `Control`. Koeficientas `Treatment_Dex_vs_Control`: teigiamas log2FC reiškia didesnę raišką Dex mėginiuose.
 
 ## 2.1 DESeq2 modelis
 ```{r}
@@ -374,7 +373,7 @@ EnhancedVolcano(volc_df,
 **Interpretacija.** Volcano grafikas vienu metu rodo efekto dydį ir patikimumą: genai dešinėje ir viršuje yra stipriai ir patikimai aktyvuoti, kairėje ir viršuje slopinami, apačioje centre nepakitę. Raudoni taškai viršija abu slenksčius (`padj < 0.05` ir `|log2FC| > 1`), mėlyni tik `padj` slenkstį. Grafike rodoma 16771 genų, nes 31 išskirtis neturi `padj`. Visi trys pasirinkti genai (*FKBP5*, *CRISPLD2*, *PER1*) yra dešinėje pusėje virš abiejų slenksčių, t. y. stipriai aktyvuoti ir statistiškai patikimi.
 
 ## 2.4 Šilumos žemėlapis
-Rodo 40 DEG su mažiausia `padj`. Reikšmės yra vst, normalizuotos pagal eilutę (z-score), todėl matome santykinę raišką, o ne absoliučią.
+Rodo 40 DEG su mažiausia `padj`. Reikšmės yra vst, normalizuotos pagal eilutę (z-score), todėl rodoma santykinė raiška, o ne absoliuti.
 ```{r}
 vsd_dex <- vst(dds, blind = FALSE)
 vsd_dex_df <- as.data.frame(assay(vsd_dex))
@@ -431,3 +430,144 @@ ggplot(gene_df, aes(Treatment, count)) +
 - **Tik genų lygis:** neatsižvelgiama į izoformas ir alternatyvų splaisingą.
 - **Nėra eksperimentinio patvirtinimo** (pvz. qPCR), o skaičiai gauti nežinomu apdorojimu (pateikta matrica).
 - **Dalis genų atmesta:** iš 39376 genų testuota 16802 (po filtravimo), o 31 genas pažymėtas kaip išskirtis ir neturi `padj`, todėl jų poveikis nevertinamas.
+
+
+# 3. Funkcinė analizė
+
+## 3.1 ORA (GO Biological Process)
+**DEG atranka:** tie patys kriterijai kaip aukščiau (padj < 0.05, |log2FC| > 1), atskirai padidėjusios ir sumažėjusios raiškos genai. **Fonas (universe):** visi genai, kurie buvo testuoti DESeq2 (po filtravimo ir su ne NA padj), nes tik tokie genai galėjo tapti DEG. Jei fonas būtų visas genomas, praturtėtų procesai, kuriems tiesiog būdingi aukštai išreikšti genai ląstelių tipe.
+
+```{r}
+universe <- res_dt[!is.na(padj), ENTREZID]
+up_ids   <- res_dt[DEG == "Up", ENTREZID]
+down_ids <- res_dt[DEG == "Down", ENTREZID]
+c(universe = length(universe), up = length(up_ids), down = length(down_ids))
+
+run_ego <- function(ids) {
+  enrichGO(gene = ids, universe = universe, OrgDb = org.Hs.eg.db,
+           keyType = "ENTREZID", ont = "BP", pAdjustMethod = "BH",
+           pvalueCutoff = 0.05, qvalueCutoff = 0.05, readable = TRUE)
+}
+ego_up   <- run_ego(up_ids)
+ego_down <- run_ego(down_ids)
+
+nrow(as.data.frame(ego_up))
+nrow(as.data.frame(ego_down))
+
+ego_up_dt   <- as.data.table(as.data.frame(ego_up))[, direction := "Up"]
+ego_down_dt <- as.data.table(as.data.frame(ego_down))[, direction := "Down"]
+fwrite(rbind(ego_up_dt, ego_down_dt), "output/ORA_GO_BP.tsv", sep = "\t")
+```
+
+```{r}
+# 1 vizualizacija: taškų diagrama
+dotplot(ego_up, showCategory = 15) + ggtitle("GO BP ORA: padidėjusios raiškos genai")
+if (nrow(as.data.frame(ego_down)) > 0) {
+  dotplot(ego_down, showCategory = 15) + ggtitle("GO BP ORA: sumažėjusios raiškos genai")
+}
+```
+**Interpretacija.** DEG atrinkti pagal `padj < 0.05` ir `|log2FC| > 1`: 379 padidėjusios ir 307 sumažėjusios raiškos genai, fonas yra 16771 testuoti genai. ORA tarp padidėjusios raiškos genų rado 51 reikšmingą GO BP terminą, tarp sumažėjusios raiškos 147. Padidėjusios raiškos genai susiję su atsaku į hormonus ir insuliną, tarpląstelinės matricos organizacija, raumenų sistemos procesais ir ląstelių judrumo bei migracijos neigiamu reguliavimu. Sumažėjusios raiškos genai susiję su kraujagyslių vystymusi ir angiogeneze, morfogeneze, ląstelių ataugų formavimu ir ląstelių judrumo bei migracijos teigiamu reguliavimu. Taigi aktyvuojami ir slopinami genai susiję su skirtingais procesais.
+
+```{r}
+# 2 vizualizacija: genų-terminų tinklas (cnetplot) su log2FC
+fc_vec <- setNames(res_dt$log2FoldChange, res_dt$ENTREZID)
+cnetplot(ego_up, showCategory = 5, foldChange = fc_vec, circular = FALSE, colorEdge = TRUE) +
+  ggtitle("GO BP: genai ir termino ryšiai (padidėjusi raiška)")
+```
+**Interpretacija.** Grafikas rodo, kurie genai sudaro terminus. Atsako į hormoną termine yra *PER1* ir *KLF15*, ląstelių judrumo neigiamo reguliavimo termine *ALOX15B* (didžiausias log2FC iš visų genų) ir *THBS1*, o atsako į metalų jonus terminai susideda iš metalotioneino genų (*MT1E*, *MT1G*, *MT1M*, *MT1X*, *MT2A*). Dalis terminų dalijasi tais pačiais genais.
+
+```{r}
+# 3 vizualizacija: terminų panašumo žemėlapis (emapplot)
+ego_up_sim <- pairwise_termsim(ego_up)
+emapplot(ego_up_sim, showCategory = 20) + ggtitle("GO BP terminų panašumo tinklas (Up)")
+```
+**Interpretacija.** Panašūs terminai jungiasi į grupes: atsakas į hormonus, gliukokortikoidus ir kortikosteroidus, atsakas į metalų jonus, tarpląstelinė matrica ir struktūra, ląstelių judrumo slopinimas. Daug terminų pasikartoja dėl tų pačių genų, todėl realiai skirtingų procesų yra mažiau, nei rodo terminų skaičius.
+
+## 3.2 GSEA (MSigDB Hallmark)
+**Reitingavimo metrika:** DESeq2 Wald statistika (`stat` = log2FC / SE, nesutraukta). Ji sujungia efekto dydį ir patikimumą (mažai skaitymų turintys triukšmingi genai gauna mažesnį balą nei vien pagal log2FC), o nereikalauja slenksčio DEG atrankai.
+
+```{r}
+rank_dt <- res_dt[!is.na(stat)]
+geneList <- setNames(rank_dt$stat, rank_dt$ENTREZID)
+geneList <- sort(geneList, decreasing = TRUE)
+head(geneList)
+tail(geneList)
+
+hallmark <- tryCatch(msigdbr(species = "Homo sapiens", collection = "H"),
+                     error = function(e) msigdbr(species = "Homo sapiens", category = "H")) %>%
+  as.data.table()
+gene_col <- intersect(c("ncbi_gene", "entrez_gene"), names(hallmark))[1]
+term2gene <- unique(data.frame(term = hallmark$gs_name,
+                               gene = as.character(hallmark[[gene_col]])))
+length(unique(term2gene$term))
+```
+**Interpretacija.** GSEA rado 17 reikšmingų Hallmark gene sets (`padj < 0.05`): 15 teigiamai praturtintų (aktyvuoti Dex) ir 2 neigiamai (slopinami Dex). Stipriausi teigiami: ADIPOGENESIS (NES 2,12, padj 3e-8), TNFA_SIGNALING_VIA_NFKB (1,93, padj 2e-5) ir ANDROGEN_RESPONSE (1,86, padj 6e-4). Neigiamai praturtinti tik E2F_TARGETS (NES -1,35) ir P53_PATHWAY (-1,33), abu ties riba (padj ≈ 0,049), todėl slopinimas silpnesnis nei aktyvavimas.
+
+```{r}
+gsea <- GSEA(geneList, TERM2GENE = term2gene, pvalueCutoff = 0.05,
+             pAdjustMethod = "BH", minGSSize = 15, maxGSSize = 500,
+             eps = 0, seed = TRUE, verbose = FALSE)
+gsea_dt <- as.data.table(as.data.frame(gsea))
+gsea_dt[order(-NES), .(ID, NES, pvalue, p.adjust, setSize)]
+fwrite(gsea_dt, "output/GSEA_Hallmark.tsv", sep = "\t")
+```
+
+NES (normalizuotas praturtėjimo balas) rodo, kiek gene set yra viršutinėje (NES > 0, aktyvuota Dex) arba apatinėje (NES < 0, slopinama Dex) reitingo dalyje, normalizuota pagal gene set dydį. `p.adjust` yra BH koreguota permutacijų p reikšmė.
+
+```{r}
+# 1 vizualizacija: NES stulpelinė diagrama
+ggplot(gsea_dt, aes(reorder(ID, NES), NES, fill = NES > 0)) +
+  geom_col() +
+  coord_flip() +
+  scale_fill_manual(values = c("blue", "red"), labels = c("Slopinama", "Aktyvuota"),
+                    name = "Dex poveikis") +
+  theme_bw() +
+  xlab("Hallmark gene set") + ggtitle("GSEA Hallmark: reikšmingi gene sets (padj < 0.05)")
+
+# 2 vizualizacija: taškų diagrama pagal kryptį
+dotplot(gsea, showCategory = 20, split = ".sign") + facet_grid(. ~ .sign) +
+  ggtitle("GSEA Hallmark: aktyvuoti ir slopinami")
+
+# 3 vizualizacija: ridgeplot
+ridgeplot(gsea) + ggtitle("GSEA Hallmark: Wald statistikos pasiskirstymas gene set viduje")
+```
+**Interpretacija.** Ridgeplot rodo Wald statistikos pasiskirstymą kiekvieno gene set viduje. Teigiamai praturtintų rinkinių genų statistikos pasislinkusios į dešinę (didesnė raiška Dex), o P53_PATHWAY ir E2F_TARGETS į kairę (mažesnė raiška Dex). Ryškiausiai į dešinę pasislinkęs ADIPOGENESIS.
+
+```{r}
+# 2 biologiškai įdomūs gene sets (stipriausias teigiamas ir stipriausias neigiamas NES; galima pakeisti rankiniu būdu)
+top_pos <- gsea_dt[NES > 0][order(p.adjust)][1, ID]
+top_neg <- gsea_dt[NES < 0][order(p.adjust)][1, ID]
+c(top_pos, top_neg)
+
+gseaplot2(gsea, geneSetID = c(top_pos, top_neg), pvalue_table = TRUE,
+          title = "GSEA: stipriausias aktyvuotas ir slopinamas gene set")
+```
+**Interpretacija.** Parodytas stipriausias teigiamas (ADIPOGENESIS) ir stipriausias neigiamas (E2F_TARGETS) gene set. ADIPOGENESIS kreivė greitai kyla ir maksimumą (apie 0,5) pasiekia reitingo pradžioje, t. y. daug šio rinkinio genų yra tarp stipriausiai aktyvuotų. E2F_TARGETS kreivė krenta iki apie -0,3 reitingo pabaigoje, bet efektas silpnas (NES -1,35, padj 0,049). Šie du pasirinkti kaip stipriausius abiejų krypčių pagal NES. TNFA_SIGNALING_VIA_NFKB (uždegiminis signalinis kelias) taip pat įdomus, nes jis vienintelis reikšmingas abiem metodais (žr. 3.3).
+
+## 3.3 ORA ir GSEA palyginimas
+Kad palyginimas būtų korektiškas (skirtingos duomenų bazės: GO vs Hallmark), ORA paleidžiamas ir su Hallmark gene sets ir lyginamas su GSEA. GO ORA rezultatai lyginami kokybiškai.
+```{r}
+ora_h <- enricher(gene = c(up_ids, down_ids), universe = universe,
+                  TERM2GENE = term2gene, pAdjustMethod = "BH",
+                  pvalueCutoff = 0.05, qvalueCutoff = 0.05)
+ora_h_dt <- as.data.table(as.data.frame(ora_h))
+fwrite(ora_h_dt, "output/ORA_Hallmark.tsv", sep = "\t")
+
+all_sets <- union(ora_h_dt$ID, gsea_dt$ID)
+compare_dt <- data.table(
+  gene_set = all_sets,
+  ORA  = all_sets %in% ora_h_dt$ID,
+  GSEA = all_sets %in% gsea_dt$ID
+)
+compare_dt$NES <- gsea_dt$NES[match(compare_dt$gene_set, gsea_dt$ID)]
+compare_dt[order(-GSEA, -ORA)]
+table(ORA = compare_dt$ORA, GSEA = compare_dt$GSEA)
+```
+**Interpretacija.** GO ir Hallmark yra skirtingos duomenų bazės, todėl ORA paleistas ir su Hallmark rinkiniais (Up ir Down genai kartu, 686 DEG). Iš 19 reikšmingų gene sets abiem metodais reikšmingas tik vienas: TNFA_SIGNALING_VIA_NFKB. Tik ORA rado EPITHELIAL_MESENCHYMAL_TRANSITION ir MYOGENESIS, o tik GSEA 16 rinkinių (pvz. ADIPOGENESIS, ANDROGEN_RESPONSE, OXIDATIVE_PHOSPHORYLATION, E2F_TARGETS, P53_PATHWAY). Šie ORA rezultatai panašūs į GO ORA: raumenų sistemos procesai atitinka MYOGENESIS, o tarpląstelinės matricos ir migracijos terminai EPITHELIAL_MESENCHYMAL_TRANSITION.
+
+Skirtumus lemia metodų principas. ORA naudoja tik DEG, praėjusius slenksčius, ir sujungus Up su Down negali atskirti krypties. GSEA naudoja visų 16771 genų reitingą, todėl randa nedidelius, bet nuoseklius pokyčius daugelyje genų, kurių slenkstis neatrenka. Dėl to GSEA rado daug daugiau rinkinių (17) nei ORA su Hallmark (3).
+
+# Sesijos informacija
+```{r}
+sessionInfo()
+```

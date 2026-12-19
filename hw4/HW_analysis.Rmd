@@ -13,7 +13,7 @@ output: html_document:
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.width = 8, fig.height = 6)
 ```
 
-# 0. Paketai ir parametrai
+<!-- # 0. Paketai ir parametrai -->
 ```{r}
 if (!require("BiocManager", quietly = TRUE)) install.packages("BiocManager")
 if (!require("pacman", quietly = TRUE)) install.packages("pacman")
@@ -37,3 +37,238 @@ lfc_cut     <- 1
 
 dir.create("output", showWarnings = FALSE)
 ```
+# 1. Duomenų integravimas ir tiriamoji analizė
+
+## 1.1 Mėginių metadata
+```{r}
+sampleinfo <- fread("metadata/sampleinfo.tsv")
+sampleinfo$Treatment <- factor(sampleinfo$Treatment, levels = c("Control", "Dex", "Alb", "Alb_Dex"))
+sampleinfo$Method <- factor(sampleinfo$Method, levels = c("Provided", "featureCounts", "Kallisto"))
+table(sampleinfo$Method, sampleinfo$Treatment)
+```
+
+## 1.2 Pateikta skaičių matrica (16 mėginių)
+```{r}
+countdata <- fread("data/DEG_data_lung_V3.tsv")
+str(countdata[, 1:4])
+dim(countdata)
+
+counts_prov <- countdata[, 2:ncol(countdata)] %>%
+  as.matrix()
+rownames(counts_prov) <- as.character(countdata$gene)
+
+summary(colnames(counts_prov) %in% sampleinfo$SampleName)
+
+```
+
+## 1.3 HW3 rezultatai: featureCounts
+```{r}
+fc <- fread("../results/featurecounts/counts.txt", skip = 1)
+fc_counts <- fc[, .SD, .SDcols = 7:ncol(fc)] %>%
+  as.matrix()
+rownames(fc_counts) <- fc$Geneid
+
+colnames(fc_counts) <- colnames(fc_counts) %>%
+  basename() %>%
+  sub("\\.sorted\\.bam$", "", .)
+
+fc_info <- sampleinfo[Method == "featureCounts"]
+colnames(fc_counts) <- fc_info$SampleName[match(colnames(fc_counts), fc_info$SRR)]
+colnames(fc_counts)
+```
+
+## 1.4 HW3 rezultatai: Kallisto per tximport
+```{r}
+kal_info <- sampleinfo[Method == "Kallisto"]
+kal_files <- file.path("..", "results", "kallisto", kal_info$SRR, "abundance.tsv")
+names(kal_files) <- kal_info$SampleName
+all(file.exists(kal_files))
+
+tx_ids <- fread(kal_files[1], select = "target_id")$target_id
+tx2gene <- data.frame(TXNAME = sapply(strsplit(tx_ids, "|", fixed = TRUE), `[`, 1), GENEID = sapply(strsplit(tx_ids, "|", fixed = TRUE), `[`, 2))
+head(tx2gene)
+
+txi <- tximport(kal_files, type = "kallisto", tx2gene = tx2gene, ignoreAfterBar = TRUE)
+kal_counts <- txi$counts
+dim(kal_counts)
+```
+
+## 1.5 Ensembl ID konvertavimas į Entrez ID
+```{r}
+ensembl_to_entrez <- function(mat) {
+  ens <- sub("\\..*$", "", rownames(mat))
+  entrez <- mapIds(org.Hs.eg.db, keys = ens, column = "ENTREZID", keytype = "ENSEMBL", multiVals = "first")
+  keep <- !is.na(entrez)
+  cat("Genų su Entrez ID:", sum(keep), "iš", length(keep), "\n")
+  rowsum(mat[keep, , drop = FALSE], group = entrez[keep])
+}
+
+fc_entrez  <- ensembl_to_entrez(fc_counts)
+kal_entrez <- ensembl_to_entrez(kal_counts)
+
+data.table(sample = c(colnames(fc_counts), colnames(kal_counts)), 
+           before = c(colSums(fc_counts), colSums(kal_counts)), 
+           after  = c(colSums(fc_entrez), colSums(kal_entrez)))[, lost_percent := round(100 * (1 - after / before), 1)][]
+```
+
+## 1.6 Bendra matrica (24 profiliai)
+```{r}
+common <- Reduce(intersect, list(rownames(counts_prov),
+                                 rownames(fc_entrez),
+                                 rownames(kal_entrez)))
+length(common)
+
+counts_all <- cbind(counts_prov[common, ],
+                    fc_entrez[common, ],
+                    round(kal_entrez[common, ]))
+counts_all <- counts_all[, sampleinfo$SampleName]
+dim(counts_all)
+all(colnames(counts_all) == sampleinfo$SampleName)
+
+fwrite(as.data.table(counts_all, keep.rownames = "ENTREZID"),
+       "output/counts_all_24_profiles.tsv", sep = "\t")
+
+```
+
+## 1.7 Kiekybinio įvertinimo metodų palyginimas
+
+### a) Bibliotekos dydis
+```{r}
+LibrarySize <- colSums(counts_all) %>%
+  as.data.table(., keep.rownames = TRUE) %>%
+  setnames(., c("samples", "librarySize"))
+LibrarySize$Method <- sampleinfo$Method
+LibrarySize$samples <- factor(LibrarySize$samples, levels = sampleinfo$SampleName)
+
+ggplot(LibrarySize, aes(samples, librarySize, fill = Method)) +
+  geom_col() +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1)) +
+  ggtitle("Bibliotekos dydis (suma skaitymų bendruose genuose)") +
+  ylab("Skaitymų skaičius")
+
+smallest_ID <- LibrarySize[which.min(librarySize), samples]
+biggest_ID  <- LibrarySize[which.max(librarySize), samples]
+```
+Didžiausias mėginys buvo `r biggest_ID`, o mažiausias `r smallest_ID`.
+
+### b) Išreikštų genų skaičius
+```{r}
+Expressed <- data.table(samples = factor(colnames(counts_all), levels = sampleinfo$SampleName),
+                        Method = sampleinfo$Method,
+                        expressed_1  = colSums(counts_all > 0),
+                        expressed_10 = colSums(counts_all >= 10))
+Expressed_long <- melt(Expressed, id.vars = c("samples", "Method"),
+                       variable.name = "threshold", value.name = "genes")
+Expressed_long$threshold <- recode(Expressed_long$threshold,
+                                   expressed_1 = ">= 1 skaitymas",
+                                   expressed_10 = ">= 10 skaitymų")
+
+ggplot(Expressed_long, aes(samples, genes, fill = Method)) +
+  geom_col() +
+  facet_wrap(~threshold, ncol = 1) +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1)) +
+  ggtitle("Išreikštų genų skaičius") +
+  ylab("Genų skaičius")
+```
+
+### c) Labiausiai išreikšti genai ir tarpmetodinė koreliacija
+Kiekvienam iš 4 bendrų mėginių lyginu 100 labiausiai išreikštų genų trimis metodais.
+
+```{r}
+shared <- unique(sampleinfo[Method == "featureCounts", GSM])
+top_n <- function(x, n = 100) names(sort(x, decreasing = TRUE))[1:n]
+
+cmp <- rbindlist(lapply(shared, function(g) {
+  p <- counts_all[, g]
+  f <- counts_all[, paste0(g, "_featureCounts")]
+  k <- counts_all[, paste0(g, "_Kallisto")]
+  data.table(GSM = g,
+             `Provided vs featureCounts` = length(intersect(top_n(p), top_n(f))),
+             `Provided vs Kallisto`      = length(intersect(top_n(p), top_n(k))),
+             `featureCounts vs Kallisto` = length(intersect(top_n(f), top_n(k))))
+}))
+cmp
+```
+
+## 1.8 Normalizavimas, koreliacijos ir PCA
+```{r}
+coldata_all <- as.data.frame(sampleinfo)
+rownames(coldata_all) <- coldata_all$SampleName
+
+dds_all <- DESeqDataSetFromMatrix(countData = counts_all,
+                                  colData = coldata_all,
+                                  design = ~ 1)
+dds_all <- dds_all[rowSums(counts(dds_all) >= min_count) >= 3, ]
+nrow(dds_all)
+
+vsd <- vst(dds_all, blind = TRUE)
+vsd_cor <- cor(assay(vsd))
+
+annot <- coldata_all[, c("Treatment", "Donor", "Method")]
+pheatmap(vsd_cor, annotation_col = annot, annotation_row = annot,
+         main = "Mėginių koreliacija (Pearson, vst reikšmės)")
+```
+
+```{r}
+pcaData <- plotPCA(vsd, intgroup = c("Treatment", "Donor", "Method"), returnData = TRUE)
+percentVar <- round(100 * attr(pcaData, "percentVar"), 1)
+
+ggplot(pcaData, aes(PC1, PC2, colour = Treatment, shape = Method)) +
+  geom_point(size = 4) +
+  xlab(paste0("PC1: ", percentVar[1], "% dispersijos")) +
+  ylab(paste0("PC2: ", percentVar[2], "% dispersijos")) +
+  theme_bw() +
+  ggtitle("PCA pagal gydymą ir kiekybinio įvertinimo metodą")
+
+ggplot(pcaData, aes(PC1, PC2, colour = Donor, shape = Method)) +
+  geom_point(size = 4) +
+  xlab(paste0("PC1: ", percentVar[1], "% dispersijos")) +
+  ylab(paste0("PC2: ", percentVar[2], "% dispersijos")) +
+  theme_bw() +
+  ggtitle("PCA pagal donorą ir kiekybinio įvertinimo metodą")
+```
+PC1 paaiškina `r percentVar[1]`%, PC2 `r percentVar[2]`% dispersijos.
+
+### Dispersija pagal PC ir išskirčių paieška
+```{r}
+vsd_mat <- assay(vsd)
+sel <- order(apply(vsd_mat, 1, var), decreasing = TRUE)[1:500]
+pca <- prcomp(t(vsd_mat[sel, ]))
+var_expl <- round(100 * pca$sdev^2 / sum(pca$sdev^2), 1)
+data.table(PC = paste0("PC", 1:6), `dispersija_%` = var_expl[1:6])
+
+pca_df <- data.frame(pca$x[, 1:4], coldata_all[rownames(pca$x), c("Treatment", "Donor", "Method")])
+ggplot(pca_df, aes(PC3, PC4, colour = Treatment, shape = Method)) +
+  geom_point(size = 4) +
+  xlab(paste0("PC3: ", var_expl[3], "%")) +
+  ylab(paste0("PC4: ", var_expl[4], "%")) +
+  theme_bw() +
+  ggtitle("PCA, PC3 ir PC4")
+
+mean_cor <- data.table(sample = colnames(vsd_cor),
+                       mean_cor = (colSums(vsd_cor) - 1) / (ncol(vsd_cor) - 1),
+                       Method = coldata_all$Method)
+ggplot(mean_cor, aes(reorder(sample, mean_cor), mean_cor, fill = Method)) +
+  geom_col() +
+  coord_flip(ylim = c(0.9, 1)) +
+  theme_bw() +
+  ggtitle("Vidutinė kiekvieno mėginio koreliacija su kitais") +
+  xlab("") + ylab("Vidutinė Pearson r")
+```
+
+## Interpretacija
+
+Koreliacijos šilumos žemėlapyje ir PCA grafikuose mėginiai grupuojasi pagal metodą:: 16 mėginių sudaro vieną klasterį, featureCounts profiliai antrą, Kallisto - trečią. Tas pats biologinis mėginys skirtingais metodais į vieną klasterį nepatenka.Visų mėginių
+koreliacija vis tiek aukšta (> 0,91).
+
+Didžiausius skirtumus paaiškina kiekybinio įvertinimo metodas. PC1 atskiria pateiktus mėginius nuo profilių, PC2 atskiria featureCounts nuo Kallisto. Gydymas atsiranda tik PC3 ir PC4 grafike: Control daugiausia kairėje, Dex dešinėje, o Alb ir Alb_Dex išsibarstę. 
+
+PC1 paaiškina `r percentVar[1]` %, PC2 `r percentVar[2]` % dispersijos, kartu apie 78 %.
+
+Atskirų išskirčių nėra. Vidutinės koreliacijos grafike visi mėginiai turi aukštą koreliaciją su kitais (pateikti apie 0,96, Kallisto apie 0,95, featureCounts apie 0,94), o PCA nė vienas mėginys neatitrūksta nuo savo metodo grupės.
+
+Metodas sistemingai keičia bibliotekos dydį, aptiktų genų skaičių ir mėginių padėtį PCA (apie 78 % dispersijos), nors top genai iš esmės sutampa, o gydymo signalas (PC3) išlieka visais trimis metodais.
+
+Duomenys nuoseklūs: koreliacija aukšta, išskirčių nėra, top genai sutampa, gydymo signalas išlieka. Metodo efektas daug didesnis už gydymo, todėl skirtingų metodų skaičių negalima maišyti vienoje analizėje, o diferencinė raiška atliekama tik su pateikta matrica.

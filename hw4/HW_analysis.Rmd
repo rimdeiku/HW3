@@ -1,0 +1,39 @@
+---
+title: "HW4"
+author: "Saulė Rimdeikaitė"
+date: "2026-12-19"
+output: html_document:
+  toc: true
+  toc_float: true
+  code_folding: show
+  df_print: paged
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.width = 8, fig.height = 6)
+```
+
+# 0. Paketai ir parametrai
+```{r}
+if (!require("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+if (!require("pacman", quietly = TRUE)) install.packages("pacman")
+library(pacman)
+
+bioc_pkgs <- c("DESeq2", "tximport", "apeglm", "EnhancedVolcano",
+               "org.Hs.eg.db", "AnnotationDbi", "clusterProfiler", "enrichplot")
+need <- bioc_pkgs[!bioc_pkgs %in% rownames(installed.packages())]
+if (length(need) > 0) BiocManager::install(need)
+
+p_load(data.table, dplyr, ggplot2, pheatmap, msigdbr, ggridges, ggupset)
+p_load(DESeq2, tximport, apeglm, EnhancedVolcano, org.Hs.eg.db, AnnotationDbi,
+       clusterProfiler, enrichplot)
+
+set.seed(42)
+
+min_count   <- 10
+min_samples <- 4
+padj_cut    <- 0.05
+lfc_cut     <- 1
+
+dir.create("output", showWarnings = FALSE)
+```
